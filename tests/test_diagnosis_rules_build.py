@@ -54,7 +54,7 @@ class DiagnosisRulesBuildTests(unittest.TestCase):
         """taxonomy의 패턴 ID 전수(quick:false 문서레벨 포함)가 인덱스에 있다."""
         taxo_ids = {p["id"] for p in self.patterns}
         out_ids = set(
-            re.findall(r"^- \*\*([A-J]-\d+)\*\*", self.rendered, re.M)
+            re.findall(r"^- \*\*([A-JX]-\d+)\*\*", self.rendered, re.M)
         )
         # 개수를 하드코딩하면 패턴을 추가할 때마다 테스트가 깨진다(v2.5에서 D-8·D-9 신설).
         # 요건은 "taxonomy의 모든 ID가 렌더에 있다"이지 개수 자체가 아니다.

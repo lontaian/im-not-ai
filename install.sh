@@ -15,6 +15,7 @@ DO_GEMINI=auto
 FORCE=0
 DRYRUN=0
 ALL_AGENTS=0
+EXTRAS=0
 TS="$(date +%Y%m%d-%H%M%S)"
 
 # 스킬 런타임이 호출하는 3종 + 별도 명령으로만 트리거되는 유지보수 1종.
@@ -28,7 +29,7 @@ print_help() {
 Usage: ./install.sh [options]
 
   설치된 CLI를 자동 감지해 humanize-korean 스킬을 전역 설치한다.
-  Claude: ~/skills/{humanize-korean,humanize,humanize-redo} + ~/.claude/agents/*.md
+  Claude: ~/.claude/skills/{humanize-korean,humanize,humanize-scan,humanize-redo} + ~/.claude/agents/*.md
   Codex : ~/.codex/skills/humanize-korean
   Gemini: gemini extensions link (gemini-extension.json + GEMINI.md + commands/)
 
@@ -42,7 +43,10 @@ Options:
   --all-agents    agents/ 전체를 전역 설치(개발용 1회성 정의 포함).
                   기본은 스킬이 실제로 쓰는 4종만 — 런타임 3(monolith·
                   diagnostician·finalizer) + 유지보수 1(taxonomist).
-  --force         대상에 일반 파일/디렉토리가 있어도 .bak.<ts> 백업 후 덮어씀
+  --extras        opt-in 부속 스킬(extras/skills/) 설치.
+                  기본 플러그인 범위 밖 — humanize-korean과 무관한 별도 기능이라
+                  명시 요청 시에만 설치.
+  --force         대상에 일반 파일/디렉토리가 있어도 {CLI_HOME}/backups/<ts>/에 백업 후 덮어씀
   --dry-run       실제 변경 없이 수행할 작업만 출력
   -h, --help      이 도움말
 
@@ -58,6 +62,7 @@ while [ $# -gt 0 ]; do
     --gemini-only) DO_CLAUDE=no; DO_CODEX=no; DO_GEMINI=yes ;;
     --no-gemini) DO_GEMINI=no ;;
     --all-agents) ALL_AGENTS=1 ;;
+    --extras) EXTRAS=1 ;;
     --force) FORCE=1 ;;
     --dry-run) DRYRUN=1 ;;
     -h|--help) print_help; exit 0 ;;
@@ -69,18 +74,35 @@ done
 run() { echo "+ $*"; [ "$DRYRUN" = 1 ] || "$@"; }
 
 # rc: 0=대상 비었음(설치 진행) / 1=이미 우리 심링크(스킵) / 2=충돌(거부)
+# 성공 시 옮겨진 백업 경로를 PREPARED_BACKUP 에 남긴다 — 심링크 생성이 뒤에서
+# 실패하면 install_one 이 이 경로로 기존 설치를 원위치 복원한다.
+PREPARED_BACKUP=""
+backup_target() {
+  local dest="$1" backup_root rel backup
+  case "$dest" in
+    "$CLAUDE_HOME"/*) backup_root="$CLAUDE_HOME/backups/$TS"; rel="${dest#"$CLAUDE_HOME"/}" ;;
+    "$CODEX_HOME"/*)  backup_root="$CODEX_HOME/backups/$TS"; rel="${dest#"$CODEX_HOME"/}" ;;
+    *) echo "refuse: 백업 루트를 결정할 수 없는 경로: $dest" >&2; return 2 ;;
+  esac
+  backup="$backup_root/$rel"
+  run mkdir -p "$(dirname "$backup")" || return 2
+  run mv "$dest" "$backup" || return 2
+  PREPARED_BACKUP="$backup"
+  echo "backup: $backup"
+}
 prepare_target() {
   local dest="$1" src="$2"
+  PREPARED_BACKUP=""
   if [ -L "$dest" ]; then
-    if [ "$(readlink "$dest")" = "$src" ]; then
+    if [ "$(readlink "$dest")" = "$src" ] && [ "$MODE" = symlink ]; then
       echo "ok (already linked): $dest"; return 1
     fi
-    run mv "$dest" "$dest.bak.$TS"
+    backup_target "$dest" || return 2
   elif [ -e "$dest" ]; then
     if [ "$FORCE" != 1 ]; then
       echo "refuse: $dest 가 이미 있음 (--force 로 백업 후 덮어쓰기 또는 --copy)"; return 2
     fi
-    run mv "$dest" "$dest.bak.$TS"
+    backup_target "$dest" || return 2
   fi
   return 0
 }
@@ -135,7 +157,52 @@ install_one() {
     symlink) run ln -s "$src" "$dest" ;;
     copy)    run cp -RL "$src" "$dest" ;;   # -L: references 심링크를 실체로 복사
   esac
+  # symlink 모드 사후 검증 — Windows Git Bash(MSYS)는 심링크 생성 권한이 없으면
+  # ln -s 가 조용히 일반 복사로 전락해 exit 0 을 반환한다. dry-run 은 run() 이
+  # 실제 명령을 실행하지 않으므로 검증 대상에서 제외한다(오탐 방지).
+  if [ "$MODE" = symlink ] && [ "$DRYRUN" != 1 ] && [ ! -L "$dest" ]; then
+    run rm -rf "$dest"
+    if [ -n "$PREPARED_BACKUP" ] && [ -e "$PREPARED_BACKUP" ]; then
+      run mv "$PREPARED_BACKUP" "$dest"
+      echo "restored: $dest (기존 설치 복원됨)"
+    fi
+    echo "error: $dest 심링크 생성 실패 — 일반 파일/디렉토리로 조용히 복사됐습니다." >&2
+    echo "  원인: Windows Git Bash(MSYS)는 관리자 권한/개발자 모드 없이 ln -s 를 실행하면" >&2
+    echo "  심링크 대신 일반 복사를 만듭니다." >&2
+    echo "  대안: ① WSL 에서 설치(권장, INSTALL.md 참고)  ② MSYS=winsymlinks:nativestrict 로 재실행" >&2
+    echo "  ③ ./install.sh --copy (저장소와 분리된 복사 설치, 갱신은 재설치로)" >&2
+    echo "  참고: 이 항목 이전에 성공한 설치는 그대로 유지됩니다(되돌리지 않음)." >&2
+    return 1
+  fi
   echo "installed: $dest"
+}
+
+# 런타임 스크립트 — 스킬이 ${SKILL_ROOT}/scripts/ 로 부르는 것과 그 import 대상.
+# 복사 설치는 저장소를 지워도 동작해야 하므로 스킬 디렉터리 안 scripts/ 로 함께
+# 복사한다. 스크립트는 scripts/ 옆 references/ 로 폴백해 룰북·지표를 찾는다.
+RUNTIME_SCRIPTS=(
+  prepare_monolith_input.py reassemble_chunks.py verify_change_rate.py
+  verify_gates.py restore_modality.py strip_injected_commas.py sanitize_text.py
+  checks.py console.py lexical_layer.py
+)
+
+copy_runtime_scripts() {
+  local dest="$1" f
+  mkdir -p "$dest/scripts"
+  for f in "${RUNTIME_SCRIPTS[@]}"; do
+    cp "$REPO/scripts/$f" "$dest/scripts/"
+  done
+}
+
+install_codex_bundle() {
+  local src="$REPO/codex/skills/humanize-korean"
+  local dest="$CODEX_HOME/skills/humanize-korean"
+  install_one "$src" "$dest" || return 1
+  if [ "$MODE" = copy ] && [ "$DRYRUN" != 1 ]; then
+    # Codex copy installs must work after the repository is moved or removed.
+    mkdir -p "$dest/references"
+    copy_runtime_scripts "$dest"
+  fi
 }
 
 # CLI 명령 또는 홈 디렉터리(앱만 설치한 사용자)로 대상 감지
@@ -146,9 +213,22 @@ has_codex_target()  { command -v codex  >/dev/null 2>&1 || [ -d "$CODEX_HOME" ];
 if [ "$DO_CLAUDE" != no ] && { [ "$DO_CLAUDE" = yes ] || has_claude_target; }; then
   echo "== Claude Code =="
   run mkdir -p "$CLAUDE_HOME/skills" "$CLAUDE_HOME/agents"
-  for s in humanize-korean humanize humanize-redo; do
+  for s in humanize-korean humanize humanize-scan humanize-redo; do
     install_one "$REPO/skills/$s" "$CLAUDE_HOME/skills/$s"
   done
+  # --copy 는 스킬 디렉터리만 떼어 와 조상에 .claude-plugin/ 마커가 없다. 스크립트를
+  # 스킬 안에 함께 두어야 SKILL.md 의 SKILL_ROOT 유도가 scripts/ 에 닿는다(#144).
+  if [ "$MODE" = copy ] && [ "$DRYRUN" != 1 ] && [ -d "$CLAUDE_HOME/skills/humanize-korean" ]; then
+    copy_runtime_scripts "$CLAUDE_HOME/skills/humanize-korean"
+    echo "installed: $CLAUDE_HOME/skills/humanize-korean/scripts (런타임 스크립트 ${#RUNTIME_SCRIPTS[@]}종)"
+  fi
+  if [ "$EXTRAS" = 1 ]; then
+    for s in "$REPO/extras/skills"/*/; do
+      [ -d "$s" ] || continue
+      n="$(basename "$s")"
+      install_one "$REPO/extras/skills/$n" "$CLAUDE_HOME/skills/$n"
+    done
+  fi
   agents=()
   if [ "$ALL_AGENTS" = 1 ]; then
     for a in "$REPO/agents"/*.md; do
@@ -176,6 +256,9 @@ if [ "$DO_CLAUDE" != no ] && { [ "$DO_CLAUDE" = yes ] || has_claude_target; }; t
   if [ "$ALL_AGENTS" != 1 ]; then
     echo "note: 릴리스 회차용 개발 에이전트는 설치하지 않음 (전체 설치는 --all-agents)"
   fi
+  if [ "$EXTRAS" != 1 ]; then
+    echo "note: opt-in 부속 스킬(commit-ko 등)은 설치하지 않음 (설치하려면 --extras)"
+  fi
 else
   echo "== Claude Code: 건너뜀 (claude 또는 $CLAUDE_HOME 미감지) =="
 fi
@@ -184,7 +267,7 @@ fi
 if [ "$DO_CODEX" != no ] && { [ "$DO_CODEX" = yes ] || has_codex_target; }; then
   echo "== Codex =="
   run mkdir -p "$CODEX_HOME/skills"
-  install_one "$REPO/codex/skills/humanize-korean" "$CODEX_HOME/skills/humanize-korean"
+  install_codex_bundle
 else
   echo "== Codex: 건너뜀 (codex 또는 $CODEX_HOME 미감지) =="
 fi

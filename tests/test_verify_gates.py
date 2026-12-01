@@ -8,7 +8,9 @@ with synthetic z dicts and hand-made tiny texts. 사용자 원고 픽스처 없�
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -188,6 +190,36 @@ class MainExitCodeTests(unittest.TestCase):
             "원문과 겹치는 표면이 거의 없어서 문자율이 오십 퍼센트를 넘는다."
         )
         self.assertEqual(self._run(_PLAIN, after), 2)
+
+    def test_short_commaless_abstract_not_warned_by_segment_length(self) -> None:
+        """#130 — 쉼표 0개 학술 초록은 comma_segment_length 가 문장 길이로 바뀌어
+        z 가 부풀었고, 쉼표를 주입하지 않고는 해소할 수 없는 WARN 을 냈다."""
+        abstract = (
+            "본 연구는 대규모 언어 모델이 생성한 한국어 학술 초록의 문체적 특징을 "
+            "인간 연구자가 작성한 초록과 비교하여 정량적으로 분석하였다. "
+            "분석 결과 생성 초록은 문장 길이의 분산이 작고 명사화 어미의 비율이 높은 "
+            "경향을 보였으며 이러한 특징은 장르 관습과 구분되는 신호로 해석된다."
+        )
+        self.assertEqual(self._run(abstract, abstract, ["--genre", "abstract"]), 0)
+
+    def test_selected_segment_metric_judged_even_if_after_drops_commas(self) -> None:
+        """가드는 원문 선정에만 건다 — 윤문이 쉼표를 걷어내 가드 아래로 숨지 못한다."""
+        before = (
+            "대규모 언어 모델이 생성한 한국어 학술 초록의 문체적 특징을 정량적으로 분석하기 위하여, "
+            "인간 연구자가 작성한 초록 이백 편과 모델이 생성한 초록 이백 편을 같은 주제로 짝지어 수집하였고, "
+            "문장 길이의 분산과 명사화 어미의 비율과 접속 표현의 빈도를 각각 측정하여 비교하였으며, "
+            "그 결과 생성 초록은 장르 관습과 구분되는 일관된 신호를 보였다."
+        )
+        after = before.replace(",", "")
+        with tempfile.TemporaryDirectory() as d:
+            b = _write(d, "before.txt", before)
+            a = _write(d, "after.md", after)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                verify_gates.main(["--before", b, "--after", a, "--genre", "abstract"])
+        line = next(l for l in buf.getvalue().splitlines()
+                    if "comma_segment_length" in l)
+        self.assertIn("미달", line)  # 판정불가로 숨지 않는다
 
     def test_exit_3_missing_file(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -441,6 +473,103 @@ class ModalityGateTests(unittest.TestCase):
         self.assertLessEqual(
             deo_b - deo_a, verify_gates.MODALITY_TOLERANCE
         )
+
+    def test_deontic_inventory_covers_haeyo_forms(self) -> None:
+        """해체·해요체 당위 활용도 검출해야 한다 — 구 사전은 합쇼체·해라체만 잡았다.
+
+        실측: `"그 둘을 묶어줄 무언가가 더 있어야 한다는 것."` → `"...있어야 해요."`
+        윤문에서 P5가 "서법 소실 1문장"을 냈으나, 당위(`있어야`)는 그대로 살아 있어
+        오탐이다. CLAUDE.md 철칙 #5(register 보존)에 따라 구어체 종결도 당위로 세야 한다.
+        """
+        for marker in (
+            "그 둘을 묶어줄 무언가가 더 있어야 해요",
+            "지금 손봐야 해",
+            "제도를 다시 짜야 했어요",
+            "규제를 풀어야 해서 늦어졌다",
+            "예산을 늘려야 했어",
+            "이 문제는 고쳐야 해도 방법이 없다",
+            "지금 당장 바꿔야 하죠",
+            "우리가 먼저 나서야 하지요",
+        ):
+            with self.subTest(marker=marker):
+                self.assertGreaterEqual(
+                    verify_gates.count_modality(marker)[0], 1, f"해요체 당위 미검출: {marker}"
+                )
+
+    def test_deontic_excludes_noun_plus_hae_word(self) -> None:
+        """명사 + `해-` 어절을 당위로 세지 않는다 (2026-09-24 실측 과탐).
+
+        #132 가 해체·해요체 활용을 추가한 방향은 옳았으나, `야` 앞 음절을 한글
+        전체로 열어 둬서 `분야 해설서`·`시야 해석`·`광야 해가` 가 전부 당위로
+        잡혔다. 기존 `(?!이)` lookahead 는 계사 `-이야` 만 막는다.
+
+        당위는 `-아/어/여야 하다` 의 축약이므로 `야` 앞 음절은 종성이 없고
+        중성이 ㅏㅐㅓㅔㅕㅘㅙㅚㅝㅞ 중 하나여야 한다 — `분`(종성 ㄴ)·`시`(중성
+        ㅣ)·`광`(종성 ㅇ)은 그 조건에서 탈락한다.
+        """
+        for text in (
+            "이 분야 해설서를 읽었다",
+            "시야 해석이 중요하다",
+            "전 분야 해외 진출을 노린다",
+            "광야 해가 진다",
+            "분야 해체를 논의했다",
+            "우리 분야 해묵은 과제",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    verify_gates.count_modality(text)[0], 0, f"명사 과탐: {text}"
+                )
+
+    def test_deontic_covers_contracted_stems(self) -> None:
+        """축약 어간 전반을 잡는다 — 어간 조건이 참 당위를 깎지 않았는지 확인."""
+        for text in (
+            "꼭 마시어야 한다",
+            "읽어야 합니다",
+            "쉬어야 한다",
+            "모아야 한다",
+            "뛰어야 한다",
+            "자야 한다",
+            "건너야 한다",
+            "반드시 해야만 한다",
+        ):
+            with self.subTest(text=text):
+                self.assertGreaterEqual(
+                    verify_gates.count_modality(text)[0], 1, f"당위 미검출: {text}"
+                )
+
+    def test_deontic_inventory_excludes_copula_iya_with_haeyo(self) -> None:
+        """계사 -이야 + 해요체 활용은 당위가 아니다.
+
+        기존 `(?!이)` 계사 배제가 해요체 활용을 추가한 뒤에도 작동하는지 확인한다.
+        `-이야 하다` 형태에서 `이`가 계사일 때만 배제한다.
+        """
+        for text in (
+            "불이야 해서 뛰쳐나갔다",
+            "내 스타일이야 해도 별수 없다",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    verify_gates.count_modality(text)[0], 0, f"계사 과탐: {text}"
+                )
+
+    def test_p5_passes_when_deontic_changes_register_only(self) -> None:
+        """격식체 당위가 해요체 당위로 바뀌면 P5는 통과해야 한다 (축 간 독립성).
+
+        회귀 방지: 구 사전에서 before=`"...있어야 한다는 것."`, after=`"...있어야 해요."`
+        일 때 당위 1→0으로 세어 P5가 FAIL을 냈고, 복원기가 격식체로 되돌렸다.
+        register 변환은 서법 소실이 아니다(CLAUDE.md 철칙 #5).
+        """
+        before = "그 둘을 묶어줄 무언가가 더 있어야 한다는 것."
+        after = "그 둘을 묶어줄 무언가가 더 있어야 해요."
+        deo_b = verify_gates.count_modality(before)[0]
+        deo_a = verify_gates.count_modality(after)[0]
+        self.assertGreaterEqual(deo_b, 1, "before에서 당위 미검출")
+        self.assertGreaterEqual(deo_a, 1, "after에서 해요체 당위 미검출")
+        self.assertLessEqual(
+            deo_b - deo_a, verify_gates.MODALITY_TOLERANCE,
+            f"register 변환이 서법 소실로 잡힘: {deo_b}→{deo_a}"
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

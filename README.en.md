@@ -7,18 +7,20 @@ LLMs write Korean that *reads* like translated English. Native speakers spot it 
 **im-not-ai** rewrites AI-written Korean into natural Korean **without changing a single fact** — style, rhythm and phrasing only. MIT licensed, runs as a CLI skill inside Claude Code, GitHub Copilot CLI, OpenAI Codex CLI and Gemini CLI.
 
 ```
-"AI 기술을 통해 효율을 높일 수 있다"      →  "AI로 효율을 높인다"
+"AI 기술을 통해 효율을 높일 수 있다"      →  "AI로 효율을 높일 수 있다"
 "이에 있어서 중요한 점은"                 →  "여기서 중요한 건"
 "~에 의해 생성된"                         →  "~가 만든"
 "결론적으로, 이는 시사하는 바가 크다"      →  (deleted)
 ```
+
+> **New in v2.4 — the lexical layer.** Fixing structure is not enough: some *words* trip native readers — "이 시장을 세 가지 **렌즈**로 보면" (*lens*), "변화는 세 개의 **축**으로 정리된다" (*axis*), "대안을 **쥔**" (*hold*). 148 candidates were blind-rated by a native reader; the 111 rated awkward (115 as of v2.4.6) ship in `references/lexicon.json` with per-word *change when / keep when / how*. Only words found in the input are passed to the rewriter as an `[어휘 점검]` hint block — context decides, no blanket replacement. A deterministic step reverts sentences where the rewriter itself *introduced* such a word. On 24 real AI-written paragraphs × 2 runs, the share of flagged words surviving rewrite dropped **94% → 34%** (rated "clearly awkward": 96% → 22%) with no increase in edit volume. Details: [v2.4 release notes (Korean)](README.md#v24--어휘-레이어-읽다가-걸리는-낱말-111개-2026-11).
 
 ## Documentation
 
 | | |
 |---|---|
 | [`docs/en/quick-rules.en.md`](docs/en/quick-rules.en.md) | **The working artifact** — the rulebook a single-call implementation loads as its system prompt |
-| [`docs/en/taxonomy.md`](docs/en/taxonomy.md) | All 71 patterns: severity, trigger, prescription, genre guards, detector schema |
+| [`docs/en/taxonomy.md`](docs/en/taxonomy.md) | English taxonomy snapshot (v2.0.1): severity, trigger, prescription, genre guards, detector schema |
 | [`docs/en/evidence.md`](docs/en/evidence.md) | The corpus study — what was confirmed, what was **rejected**, and the limits of the design |
 | [`docs/en/integration.md`](docs/en/integration.md) | Building this into a model or product, and the failure modes we hit in production |
 
@@ -28,7 +30,7 @@ Engineers integrating this should start with `integration.md`.
 
 English humanizers (QuillBot, Undetectable AI, Hix) are weak on Korean because the giveaway isn't word choice — it's **translationese**: English syntax wearing Korean morphology. Double passives, `~를 통해` for every English "through/via", left-branching relative clauses imported from English, compulsive third-person pronouns (Korean normally drops them), mechanical "first / second / third" scaffolding, and a closing paragraph that always "carries significant implications."
 
-We catalogued these as **10 categories × 70 sub-patterns**, each with a severity (S1 decisive / S2 strong / S3 weak) and a prescription, grounded in Korean translation-studies literature (KatFish, post-editese metrics, Wendler et al. ACL'24, Lost in Literalism ACL'25).
+We catalogued these as **10 categories × 85 sub-patterns**, each with a severity (S1 decisive / S2 strong / S3 weak) and a prescription, grounded in Korean translation-studies literature (KatFish, post-editese metrics, Wendler et al. ACL'24, Lost in Literalism ACL'25). The Gemini CLI extension is a separate distribution with its own embedded 47-pattern rulebook ([`GEMINI.md`](GEMINI.md)), so it does not use the full taxonomy, `route_hint` routing or the deterministic gates.
 
 | ID | Category | Example tells |
 |----|----------|---------------|
@@ -43,7 +45,7 @@ We catalogued these as **10 categories × 70 sub-patterns**, each with a severit
 | I | Dummy nouns | "것이다", "점", "수", "바", "~할 필요가 있다" |
 | J | Visual decoration | Bold, quote marks and em-dash overuse |
 
-All 71 patterns in English: [`docs/en/taxonomy.md`](docs/en/taxonomy.md). Korean SSOT with worked examples: [`ai-tell-taxonomy.md`](skills/humanize-korean/references/ai-tell-taxonomy.md) · playbook: [`rewriting-playbook.md`](skills/humanize-korean/references/rewriting-playbook.md) · sources: [`scholarship.md`](skills/humanize-korean/references/scholarship.md)
+English taxonomy snapshot (v2.0.1): [`docs/en/taxonomy.md`](docs/en/taxonomy.md). Korean SSOT with worked examples: [`ai-tell-taxonomy.md`](skills/humanize-korean/references/ai-tell-taxonomy.md) · playbook: [`rewriting-playbook.md`](skills/humanize-korean/references/rewriting-playbook.md) · sources: [`scholarship.md`](skills/humanize-korean/references/scholarship.md)
 
 ## Four hard rules
 

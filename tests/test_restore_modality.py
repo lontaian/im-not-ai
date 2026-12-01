@@ -87,6 +87,46 @@ class RestoreModalityTests(unittest.TestCase):
         self.assertIn("꺾일 수 있다", out.split("<!--")[0])
         self.assertIn("HUMANIZE-SUMMARY", out, "요약 블록은 보존해야 한다")
 
+    def test_summary_after_example_does_not_make_body_ambiguous(self) -> None:
+        """summary의 after 예문은 본문 유일성 검사에 포함하지 않는다."""
+        before = "정부는 지역 지원 체계를 구축해야 한다."
+        after_sentence = "정부는 지역 지원 체계를 구축한다."
+        summary = (
+            "<!-- HUMANIZE-SUMMARY v2.3\n"
+            "categories:\n"
+            "  - id: I-4\n"
+            f"    before: {before}\n"
+            f"    after: {after_sentence}\n"
+            "-->\n"
+        )
+        after = f"{after_sentence}\n\n{summary}"
+
+        out, restored, skipped = rm.restore(before, after)
+
+        self.assertEqual(len(restored), 1, f"summary 예문 때문에 복원 보류: {skipped}")
+        self.assertEqual(
+            out,
+            f"{before}\n\n{summary}",
+            "summary 블록은 원문 그대로 보존해야 한다",
+        )
+
+    def test_duplicate_sentence_in_body_remains_ambiguous_with_summary(self) -> None:
+        """본문에 실제 중복이 있으면 summary와 무관하게 복원을 보류한다."""
+        before = "정부는 지역 지원 체계를 구축해야 한다."
+        after_sentence = "정부는 지역 지원 체계를 구축한다."
+        summary = (
+            "<!-- HUMANIZE-SUMMARY v2.3\n"
+            f"after: {after_sentence}\n"
+            "-->\n"
+        )
+        after = f"{after_sentence} {after_sentence}\n\n{summary}"
+
+        out, restored, skipped = rm.restore(before, after)
+
+        self.assertEqual(restored, [])
+        self.assertEqual(out, after)
+        self.assertIn("유일하게 특정되지 않음", skipped[0]["reason"])
+
     def test_low_similarity_pair_is_reported_not_silent(self) -> None:
         """유사도 미달로 손대지 않은 손실도 보고에는 남아야 한다."""
         before = "이 정책의 고용 효과는 제한적일 것으로 판단된다."
@@ -132,6 +172,34 @@ class RestoreModalityTests(unittest.TestCase):
         after = "통계는 분기마다 갱신된다."
         _, restored, _ = rm.restore(before, after)
         self.assertEqual(restored, [])
+
+    def test_keeps_output_when_deontic_changes_register_only(self) -> None:
+        """격식체 당위가 해요체 당위로 바뀌면 되돌리지 않는다 (철칙 #5 register 보존).
+
+        회귀 방지: 구 사전에서 `"...있어야 한다는 것."` → `"...있어야 해요."` 윤문을
+        복원기가 격식체로 되돌렸다. 당위가 구어체 활용으로 남아 있으면 서법 소실이 아니다.
+        """
+        before = "그 둘을 묶어줄 무언가가 더 있어야 한다는 것."
+        after = "그 둘을 묶어줄 무언가가 더 있어야 해요."
+        out, restored, skipped = rm.restore(before, after)
+        self.assertEqual(restored, [], f"해요체 당위를 복원하려 함: {restored}")
+        self.assertEqual(out, after, "출력이 바뀌면 안 된다")
+
+    def test_keeps_various_haeyo_deontic_forms(self) -> None:
+        """해요체 당위 활용 8종이 서법으로 인정돼 복원 대상에서 빠진다."""
+        cases = [
+            ("지금 손봐야 한다.", "지금 손봐야 해."),
+            ("제도를 다시 짜야 했습니다.", "제도를 다시 짜야 했어요."),
+            ("규제를 풀어야 하고요.", "규제를 풀어야 해서요."),
+            ("예산을 늘려야 한다.", "예산을 늘려야 해도."),
+            ("지금 당장 바꿔야 합니다.", "지금 당장 바꿔야 하죠."),
+            ("우리가 먼저 나서야 합니다.", "우리가 먼저 나서야 하지요."),
+        ]
+        for before, after in cases:
+            with self.subTest(before=before, after=after):
+                out, restored, _ = rm.restore(before, after)
+                self.assertEqual(restored, [], f"해요체 복원 시도: {before} → {after}")
+                self.assertEqual(out, after)
 
 
 if __name__ == "__main__":

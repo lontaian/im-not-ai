@@ -238,6 +238,128 @@ class V20InterferenceTests(unittest.TestCase):
         text = "위원회가 이 문제를 처리했다. 정부가 결정을 내렸다."
         self.assertEqual(metrics_v2.by_passive_count(text), 0)
 
+    def test_by_passive_combined_endings(self) -> None:
+        # #131 — NFC 결합형 어미(된다·된·될·됨)와 어절 경계 너머의 피동도 잡는다.
+        text = (
+            "현장 데이터는 담당자에 의해 수기로 기록되고 있다. "
+            "분석 결과가 실무진에 의해 활용될 수 있도록 한다. "
+            "구성원들에 의해 받아들여지지 않는다면 정착은 어렵다. "
+            "AI에 의해 생성된 문서. "
+            "위원회에 의해 결정되었다. "
+            "시스템에 의해 처리된다."
+        )
+        self.assertEqual(metrics_v2.by_passive_count(text), 6)
+
+    def test_by_passive_conjugation_variants(self) -> None:
+        text = (
+            "규정에 의해 명시됩니다. "
+            "절차는 위원회에 의해 정해진다. "
+            "비용은 회사에 의해 부담됨. "
+            "결과는 패널에 의해 평가될 예정이다."
+        )
+        self.assertEqual(metrics_v2.by_passive_count(text), 4)
+
+    def test_by_passive_bare_uie_hae_still_zero(self) -> None:
+        # 수동 동사 없는 단순 「에 의해」는 여전히 세지 않는다.
+        text = "그의 말에 의해 분위기가 바뀌었다. 규정에 의해 정했다."
+        self.assertEqual(metrics_v2.by_passive_count(text), 0)
+
+    def test_by_passive_adverb_and_noun_not_counted(self) -> None:
+        """어간만 열어 두면 부사·명사를 피동으로 센다 — 어미·경계 조건 회귀 방지.
+
+        2026-09-22 실측. `되레`·`되도록`은 부사, `받침`은 명사인데 어간 `되`·`받`
+        만으로 매칭돼 전부 1로 계산됐다. 어간에는 어미를 필수로 요구해 막는다.
+        """
+        for text in (
+            "정부에 의해 되레 손해를 봤다",
+            "규정에 의해 받침을 고쳤다",
+            "그에 의해 되도록 빨리 처리했다",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(metrics_v2.by_passive_count(text), 0, text)
+
+    def test_by_passive_noun_final_syllables_not_counted(self) -> None:
+        """명사 끝음절 `진·질·져`를 피동으로 세지 않는다.
+
+        합성 관형·명사형에 어절 경계를 요구하지 않으면 '본진·추진·촉진·재질·지진'
+        이 전부 걸린다. 특히 `_workspace` 의 지표 헤더 문구
+        `by_passive_count (~에 의해 피동, 본진 A-9)` 가 계측을 오염시켰다.
+        """
+        for text in (
+            "정부에 의해 추진 중인 사업",
+            "시장에 의해 촉진 효과가 났다",
+            "규정에 의해 본진 배치를 바꿨다",
+            "위원회에 의해 재질 검사를 했다",
+            "경찰에 의해 지진 대응이 늦었다",
+            "by_passive_count (~에 의해 피동, 본진 A-9): 0",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(metrics_v2.by_passive_count(text), 0, text)
+
+    def test_by_passive_lexical_jida_verbs_not_counted(self) -> None:
+        """어휘적 -지다 동사를 피동으로 세지 않는다 (2026-09-24 독립검증).
+
+        맨몸 `진다|졌다` 를 합성 종결형에 넣으면 피동이 아닌 기본 동사가 걸린다 —
+        가지다·던지다·무너지다·빠지다는 `-어지다` 파생이 아니다.
+        """
+        for text in (
+            "계약에 의해 갑은 권리를 가진다",
+            "그에 의해 질문을 던진다",
+            "상대 전략에 의해 졌다",
+            "폭우에 의해 건물이 무너진다",
+            "그에 의해 함정에 빠진다",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(metrics_v2.by_passive_count(text), 0, text)
+
+    def test_by_passive_danghae_legal_term_not_counted(self) -> None:
+        """법률 상용어 當該("당해 기관"·"당해 연도")를 피동으로 세지 않는다.
+
+        `당해` 는 `당하+어` 축약과 표면형이 같다. 법률·정책 텍스트가 이 도구의
+        주요 대상이므로 한자어 쪽을 우선한다.
+        """
+        for text in (
+            "본 법에 의해 당해 기관은 보고 의무를 진다",
+            "이 법에 의해 당해 연도 예산을 편성한다",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(metrics_v2.by_passive_count(text), 0, text)
+
+    def test_by_passive_endings_and_boundaries_are_wide_enough(self) -> None:
+        """어미·경계 집합이 좁아 진짜 피동을 놓치지 않는지 (회귀 방지).
+
+        어미 `기|까|던|자` 와 경계 `( ) 「」 ; :` 가 빠져 있어 아래가 전부
+        미탐이었다(구 정규식은 잡던 것).
+        """
+        for text in (
+            "조합에 의해 지정되기 전",
+            "위원회에 의해 결정될까",
+            "규정에 의해 부담됨으로써",
+            "위원회에 의해 결정되던 사안",
+            "위원회에 의해 결정되자 반발이 나왔다",
+            "법에 의해 결정된(제3조) 사항",
+            "법에 의해 「결정된」 사항",
+            "법에 의해 결정된; 그 뒤",
+            "기계에 의해 만들어진다",
+            "제도에 의해 뒷받침된다",
+        ):
+            with self.subTest(text=text):
+                self.assertGreaterEqual(
+                    metrics_v2.by_passive_count(text), 1, text
+                )
+
+    def test_by_passive_keeps_real_passives_across_words(self) -> None:
+        """오탐을 막으면서 어절이 끼는 진짜 피동은 계속 잡는다."""
+        for text in (
+            "시장에 의해 자원이 배분된다",
+            "비용은 회사에 의해 부담됨",
+            "규정에 의해 명시됩니다",
+            "구성원들에 의해 받아들여지지 않는다면",
+            "그 사실은 언론에 의해 잊혀진 지 오래다",
+        ):
+            with self.subTest(text=text):
+                self.assertGreaterEqual(metrics_v2.by_passive_count(text), 1, text)
+
     # T2b
     def test_double_passive_detected(self) -> None:
         text = "이 문제는 분석되어진다. 그 사실은 잊혀진 지 오래다."
