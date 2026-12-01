@@ -1,6 +1,6 @@
 <p align="center">
 
-> **이 저장소는 포크다 (lontaian/im-not-ai, v2.4.802).** 본진 [epoko77-ai/im-not-ai](https://github.com/epoko77-ai/im-not-ai) v2.4.8에 두 가지를 더했다.
+> **이 저장소는 포크다 (lontaian/im-not-ai, v2.4.803).** 본진 [epoko77-ai/im-not-ai](https://github.com/epoko77-ai/im-not-ai) v2.4.8에 두 가지를 더했다.
 >
 > - 실무 비즈니스 문서 규칙: A-25 행위자 소거 명사 압축, E-8 문서 유형과 종결 방식, F-6 실무 미사용 한자 조어, F-8 부정 접두사 명사 압축, D-14 장르 확장
 > - 사용자 표기 정책(2026-11-06): J-3 대시 전면 금지, J-5 가운뎃점 전면 금지. 원문에 있던 것도 치환하고 직접 인용 안만 보존한다
