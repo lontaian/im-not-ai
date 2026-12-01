@@ -1,8 +1,9 @@
 <p align="center">
 
-> **이 저장소는 포크다 (lontaian/im-not-ai, v2.4.801).** 본진 [epoko77-ai/im-not-ai](https://github.com/epoko77-ai/im-not-ai) v2.4.8에 두 가지를 더했다.
+> **이 저장소는 포크다 (lontaian/im-not-ai, v2.4.802).** 본진 [epoko77-ai/im-not-ai](https://github.com/epoko77-ai/im-not-ai) v2.4.8에 두 가지를 더했다.
 >
 > - 실무 비즈니스 문서 규칙: A-25 행위자 소거 명사 압축, E-8 문서 유형과 종결 방식, F-6 실무 미사용 한자 조어, F-8 부정 접두사 명사 압축, D-14 장르 확장
+> - 사용자 표기 정책(2026-11-06): J-3 대시 전면 금지, J-5 가운뎃점 전면 금지. 원문에 있던 것도 치환하고 직접 인용 안만 보존한다
 > - X 범주(비문과 과소 서술): X-1 문장 성분 호응 불일치, X-2 성분 생략으로 뜻이 모자란 문장, X-3 조사와 사동, 피동 오류, X-4 가리키는 대상이 흐린 대용어. [amondnet/yoonmoon](https://github.com/amondnet/yoonmoon)(MIT)의 문법과 비문 분류, 과소 서술 범주를 옮겼고, 그 바탕은 [snflkd/fluent-korean](https://github.com/snflkd/fluent-korean)(MIT)이다
 >
 > 버전은 본진 X.Y.Z의 Z에 100을 곱하고 포크 회차를 더한다(본진 2.4.8의 첫 포크판이 2.4.801).
